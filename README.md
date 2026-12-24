@@ -33,6 +33,8 @@ KAGE is an anime-first discovery, streaming, and community platform. The viewing
 4. Install dependencies with `npm install`.
 5. Start the app with `npm run dev`.
 
+GitHub Actions runs TypeScript checks and a production build for pushes to `main` and pull requests.
+
 ## Documentation
 
 - [Product foundation](docs/PRODUCT_FOUNDATION.md)
