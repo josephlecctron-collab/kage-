@@ -2,67 +2,58 @@
 
 ## Current infrastructure
 
-- Supabase project: KAGE
-- Supabase project ref: aybjcybeohgpqqoktlax
-- Supabase region: us-east-2 (US East / Ohio)
-- Database: standard PostgreSQL
-- Planned hosting: Vercel
-- Source repository: josephlecctron-collab/kage-
+- Supabase project: `kage`
+- Project ref: `aybjcybeohgpqqoktlax`
+- Region: `us-east-2` (US East / Ohio)
+- Database: PostgreSQL 17.12, standard PostgreSQL engine
+- Web framework: Next.js 16.5.3 / React 19.3.1
+- Hosting: Vercel
+- Source repository: `josephlecctron-collab/kage-`
 
-## Proposed application layers
+## Application layers
 
 ### Web application
-Owns page rendering, navigation, responsive layouts, accessibility, and client-side interactions. The framework and UI system will be selected after UX planning.
 
-### Supabase backend
-- Authentication and user identity.
-- PostgreSQL relational data.
-- Row Level Security policies.
-- Storage for appropriate user-generated assets.
-- Server-side functions for privileged operations and integrations.
+The Next.js App Router application lives in `src/app`. The initial KAGE landing/home shell establishes the dark cinematic design direction and responsive navigation. Feature routes and authenticated flows are built incrementally.
 
-### External content services
-Anime metadata, artwork, and playback should come from providers whose terms permit the intended use. Playback should use licensed or authorized streams. Do not store full video files in PostgreSQL.
+### Supabase
 
-### Deployment
-Vercel will host the web application and connect to this GitHub repository after the application framework is selected.
+PostgreSQL stores identity profiles, catalog metadata, rights records, playback source references, watch progress, libraries, community, rewards, moderation, and admin audit data. Supabase Auth owns credentials and sessions. RLS is enabled on every public table. Generated TypeScript database types live in `src/types/database.ts`.
 
-## Planned domain model
+Use only the publishable key in browser code. Service-role/secret keys and provider credentials must remain server-side. Admin, catalog, rights, playback source, moderation, and reward fulfillment operations are trusted-server responsibilities.
 
-The following are planning concepts, not applied database migrations:
+### Video platform
 
-- profiles
-- anime_titles
-- anime_seasons
-- episodes
-- watch_progress
-- watch_history
-- watchlists
-- watchlist_items
-- ratings
-- reviews
-- comments
-- community_posts
-- follows
-- reports
-- moderation_actions
-- admin_roles
+PostgreSQL never stores full video files. Store media binaries in KAGE-controlled cloud object storage and deliver them through a CDN, with provider integrations available for encoding/storage overflow or specialized delivery. Add transcoding profiles for H.264, HEVC, and AV1; audio profiles for AAC/Opus and licensed surround formats; signed playback sessions; DRM; regional delivery; monitoring; failover; and per-title/per-territory license enforcement.
 
-The final schema will be designed after the product flows and permissions are agreed.
+The same KAGE player must work across KAGE-hosted and approved third-party playback sources.
 
-## Security baseline
+### Realtime experiences
 
-- Keep service-role keys and provider secrets server-side only.
-- Enable Row Level Security on user-facing tables.
-- Users may update only their own profile and personal library data.
-- Validate and authorize all privileged operations on the server.
-- Apply rate limits and abuse controls to public interactions.
-- Keep moderation and administrative actions auditable.
+Supabase Realtime can support presence, watch-party synchronization signals, and lightweight event chat. Official KAGE Live is a rights-cleared broadcast workflow. Watch Parties and official Live events remain separate experiences.
 
-## Migration policy
+## Authentication model
 
-All database changes should be committed as ordered SQL migrations. Avoid untracked manual production schema changes. Review RLS policies alongside every table that contains user or private data.
+The chosen product flow is username + password, optional email, and no social sign-in. Supabase Auth remains the credential store. Because username-only password login is not a standard email/password sign-in flow, implement a server-side username-to-auth-identity adapter that never exposes another user's email. Never store passwords in application tables. Profile creation and default preference/list/wallet provisioning must happen in a trusted signup workflow.
 
-## Environment setup
+## Database and migrations
 
-See the root .env.example file. Real credentials belong in local environment files and Vercel environment settings, never in Git.
+Applied migrations are in `supabase/migrations/`. All public tables have RLS enabled. User-owned data is scoped to `auth.uid()`; public reads are limited to published/cleared catalog data and profiles/events allowed by visibility/rights. Reward balances, coin ledger writes, cosmetic fulfillment, catalog publishing, licensing, moderation decisions, admin permissions, and playback sources are not client-writable.
+
+## Planned implementation phases
+
+1. Database foundation, generated types, and web application shell.
+2. Username/password auth adapter, profile onboarding, account preferences, and default personal lists.
+3. Catalog ingestion/review, rights workflows, title details, search, and seasonal schedule.
+4. Licensed playback session service, encoding/storage/CDN/DRM, player, and watch progress.
+5. Watchlists, reviews, community, friends, clubs, Watch Parties, and notifications.
+6. Coins, achievements, cosmetics, abuse controls, moderation, admin dashboard, analytics, and official Live.
+7. Offline download clients, licensing expiry, device sync, and production reliability.
+
+## Operational boundaries
+
+- Metadata is not streaming permission. Rights must be checked independently for each territory, title, episode, and use (stream/download/live).
+- Video delivery requires a provider and pipeline configuration; a database record alone does not make a title playable.
+- Download files live on each device; only download status and license metadata sync.
+- Do not create private direct messaging.
+- Do not expose service-role keys, raw playback manifests, or provider credentials in public client code.
