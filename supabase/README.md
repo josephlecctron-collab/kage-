@@ -6,6 +6,7 @@ Project: `kage` (`aybjcybeohgpqqoktlax`), PostgreSQL 17, `us-east-2`.
 
 - `20261224170421_kage_v1_platform_foundation.sql` — core KAGE platform schema and initial RLS policies.
 - `20261224170440_kage_v1_security_hardening.sql` — closes client-side role escalation paths and locks rewards fulfillment to trusted server workflows.
+- `20261224170612_kage_v1_social_permissions.sql` — ensures friendship requests start pending and only recipients can accept or decline.
 
 These migrations are also recorded in the hosted project's `supabase_migrations.schema_migrations` history. Keep future schema changes as ordered SQL files in `supabase/migrations/` and apply them through a reviewed migration workflow.
 
