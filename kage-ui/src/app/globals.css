@@ -1,0 +1,10 @@
+@import "tailwindcss";
+@theme {
+  --color-ink: #09090c; --color-slate: #16161c; --color-mist: #9b9ba6;
+  --color-crimson: #d5213f;
+  --font-display: "Bricolage Grotesque", sans-serif; --font-body: "Figtree", sans-serif;
+}
+:root { color-scheme: dark }
+body { background: var(--color-ink); color: #f3f3f5; font-family: var(--font-body) }
+h1, h2 { font-family: var(--font-display); letter-spacing: -.02em }
+:focus-visible { outline: 2px solid var(--color-crimson); outline-offset: 3px }
