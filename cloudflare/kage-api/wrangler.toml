@@ -1,0 +1,7 @@
+name = "kage-api"
+main = "src/index.js"
+compatibility_date = "2026-12-24"
+workers_dev = true
+
+# Workers Free plan only. No paid products, no usage-billed bindings.
+# Secrets are set with `npx wrangler secret put`, never committed here.

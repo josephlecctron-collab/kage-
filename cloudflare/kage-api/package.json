@@ -1,0 +1,12 @@
+{
+  "name": "kage-api",
+  "version": "0.1.0",
+  "private": true,
+  "description": "KAGE API Worker — Cloudflare Workers Free plan only.",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "tail": "wrangler tail"
+  }
+}
