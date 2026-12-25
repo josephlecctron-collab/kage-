@@ -31,3 +31,10 @@ is not part of the KAGE API.
 - Video storage is not configured. R2 is storage, not a transcoder; HLS/DASH renditions
   require an encoding pipeline, and playback requires rights clearance per title,
   territory, and use.
+
+## Deployments
+
+`kage-api` is connected to `josephlecctron-collab/kage-` through Workers Builds
+(Cloudflare's GitHub integration), scoped to that repository only. Builds run from
+`cloudflare/kage-api` with deploy command `npx wrangler deploy`; there is no build
+step. Workers Builds is included on the Workers Free plan.
