@@ -21,6 +21,10 @@ export const ErrorCodes = Object.freeze({
   INTEGRATION_UNAVAILABLE: 'INTEGRATION_UNAVAILABLE',
   PROVIDER_ROUTER_NOT_CONFIGURED: 'PROVIDER_ROUTER_NOT_CONFIGURED',
   UNAUTHORIZED: 'UNAUTHORIZED',
+  FORBIDDEN: 'FORBIDDEN',
+  WEBHOOK_SIGNATURE_INVALID: 'WEBHOOK_SIGNATURE_INVALID',
+  PROVIDER_ERROR: 'PROVIDER_ERROR',
+  RIGHTS_NOT_VERIFIED: 'RIGHTS_NOT_VERIFIED',
   INTERNAL_ERROR: 'INTERNAL_ERROR',
 });
 
@@ -78,6 +82,23 @@ export const methodNotAllowed = (allowed) =>
 
 export const unauthorized = (message = 'A valid access token is required.') =>
   new ApiError({ code: ErrorCodes.UNAUTHORIZED, message, status: 401, logLevel: 'info' });
+
+export const forbidden = (message = 'You do not have permission to perform this action.') =>
+  new ApiError({ code: ErrorCodes.FORBIDDEN, message, status: 403, logLevel: 'warn' });
+
+export const rightsNotVerified = (message, details) =>
+  new ApiError({ code: ErrorCodes.RIGHTS_NOT_VERIFIED, message, status: 403, details, logLevel: 'warn' });
+
+export const providerError = (message, details) =>
+  new ApiError({ code: ErrorCodes.PROVIDER_ERROR, message, status: 502, details, logLevel: 'error' });
+
+export const webhookSignatureInvalid = (message = 'Webhook signature verification failed.') =>
+  new ApiError({
+    code: ErrorCodes.WEBHOOK_SIGNATURE_INVALID,
+    message,
+    status: 401,
+    logLevel: 'warn',
+  });
 
 export const integrationNotConfigured = (integration) =>
   new ApiError({

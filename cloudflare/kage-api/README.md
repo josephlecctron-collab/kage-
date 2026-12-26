@@ -1,26 +1,39 @@
 # kage-api — Cloudflare Worker
 
-KAGE's API foundation on Cloudflare Workers (Free plan only).
+KAGE's API on Cloudflare Workers (Free plan only).
 
 ## What this Worker provides
 
-- `GET /health` — liveness for the Worker itself.
+- `GET /health` — liveness for the Worker itself (never rate limited).
 - `GET /api/v1/health` — same check under the versioned surface.
 - `GET /api/v1` — index of available v1 endpoints.
 - `GET /api/v1/status` — non-sensitive status: configured integrations, rate-limit
   strategy, API versions. Never returns secret values.
+- `GET /api/v1/auth/me` — verifies a Supabase access token and returns the caller's
+  identity plus any administrator grants.
+- `GET /api/v1/catalog/titles` — published titles, read through the RLS-scoped
+  Supabase client.
+- `POST /api/v1/episodes/:episodeId/playback` — issues a signed Mux playback URL only
+  when the episode and title are published, streaming distribution rights are
+  recorded, and a ready playback source exists.
+- `POST /api/v1/admin/video/uploads` — administrator-only Mux direct-upload creation,
+  recorded in Supabase.
+- `GET /api/v1/admin/video/uploads/:recordId` — administrator-only upload processing
+  status.
+- `POST /api/v1/webhooks/mux` — Mux webhook receiver, signature verified over the raw
+  request body.
 
-Foundation components: versioned routing, CORS allowlist, environment validation,
-structured JSON errors, request validation, in-memory rate limiting, redacted
-structured logging, and integration boundaries for Supabase, video providers, and a
+Foundation components: versioned routing with path parameters, CORS allowlist,
+environment validation, structured JSON errors, UUID validation, global rate limiting,
+redacted structured logging, and integration boundaries for Supabase, Mux, and a
 future provider router.
 
-## Deliberate non-goals
+## Configuration state
 
-There is no authentication endpoint, no playback endpoint, and no catalog data.
-Those require a real Supabase project configuration and licensed assets. Endpoints
-that would need them return an explicit `501`/`503` with a machine-readable code
-rather than synthetic success responses.
+Nothing is configured in production yet. Every integration-dependent path returns
+`503 INTEGRATION_NOT_CONFIGURED` with a machine-readable code instead of pretending
+to work. The Worker is deployed and serving, but no Supabase or Mux credentials exist
+in its environment.
 
 ## Deployment
 
@@ -31,13 +44,20 @@ npx wrangler deploy
 ```
 
 Wrangler requires authentication. Use `npx wrangler login` (browser OAuth) — never
-paste API tokens into source control or chat. Alternatively, connect this directory
-to the `kage-api` Worker in the Cloudflare dashboard under Settings → Builds, so a
-push to the configured branch builds and deploys it. Workers Builds is included on
-the Workers Free plan.
+paste API tokens into source control or chat. Alternatively, this directory is
+connected to the `kage-api` Worker through Workers Builds, so a push to the configured
+production branch builds and deploys it. Workers Builds is included on the Workers
+Free plan.
 
 The `name` in `wrangler.toml` must match the Worker name in the dashboard exactly
 (`kage-api`), or Git-connected builds fail.
+
+### Durable Object migration
+
+`wrangler.toml` declares a `RateLimiter` Durable Object class with migration tag `v1`
+(`new_sqlite_classes`). The migration was applied by `wrangler deploy`. Do not remove
+the migration block: deleting a class while objects exist is not a free, reversible
+operation.
 
 ## Configuration
 
@@ -60,32 +80,81 @@ Secrets (never in the repo, never in `[vars]`). Set with
 | `SUPABASE_URL` | Supabase project URL. |
 | `SUPABASE_PUBLISHABLE_KEY` | Publishable/anon key, safe for server use. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Trusted-server only. Bypasses RLS. Never sent to a browser. |
+| `MUX_TOKEN_ID` | Mux API token ID. |
+| `MUX_TOKEN_SECRET` | Mux API token secret. |
+| `MUX_SIGNING_KEY_ID` | Mux signing key ID, for signed playback tokens. |
+| `MUX_SIGNING_PRIVATE_KEY` | Mux signing private key (PEM). Never leaves the server. |
+| `MUX_WEBHOOK_SECRET` | Mux webhook signing secret, for signature verification. |
 
-Nothing here is configured yet. Until `SUPABASE_URL` and
-`SUPABASE_PUBLISHABLE_KEY` are set, Supabase-backed code paths return
-`503 INTEGRATION_NOT_CONFIGURED` instead of failing silently.
+Until `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` are
+set, Supabase-backed code paths return `503 INTEGRATION_NOT_CONFIGURED`. Administrator
+checks fail closed with the same code, because administrator grants live in tables
+revoked from `anon` and `authenticated` and are therefore only readable with the
+service-role key.
+
+Mux is treated as configured only when both a token pair and a signing key pair are
+present. Webhook verification is reported separately, since it needs only the webhook
+secret.
 
 CORS defaults to localhost only. Set `KAGE_ALLOWED_ORIGINS` to the real web origins
 (for example the Vercel deployment domain) before the frontend calls this API.
+
+## Database migration
+
+`supabase/migrations/20261226120000_kage_v1_video_pipeline.sql` adds `video_uploads`
+and `mux_webhook_events`. Both have RLS enabled and are revoked from `anon` and
+`authenticated`; only the service role touches them. Administrator upload creation and
+webhook idempotency fail until this migration is applied to the Supabase project.
 
 ## Boundaries
 
 - **Supabase** (`src/integrations/supabase.js`): user-scoped calls forward the
   caller's bearer token so Row Level Security applies. The service-role client is a
-  separate, explicit call for trusted server workflows only.
+  separate, explicit call for trusted server workflows only. Both clients are created
+  per request so no credential-bearing object outlives its request.
+- **Auth** (`src/auth.js`): `requireUser` verifies a bearer token against Supabase;
+  `requireStreamingAdmin` additionally requires an active grant in `public.admin_roles`
+  covering the `streaming` or `episodes` area. Frontend-supplied roles are never
+  trusted.
+- **Mux** (`src/integrations/mux.js`): direct-upload creation, upload status reads, and
+  signed playback token generation. Signed playback URLs are only produced when
+  signing credentials exist; otherwise the endpoint reports that playback signing is
+  unavailable rather than returning an unprotected URL.
+- **Mux webhooks** (`src/integrations/mux-webhook.js`): HMAC verification over the raw
+  body with a 300-second timestamp tolerance. Events update upload and processing
+  state only. They never publish an episode: publishing stays a manual administrator
+  decision, and an asset id with no matching upload record is recorded but never
+  attached to an episode.
 - **Video providers** (`src/integrations/video.js`): an empty, credential-free
-  registry. No provider is configured; nothing claims playback works.
-- **Provider router** (`src/integrations/provider-router.js`): resolves an asset to a
-  provider. Returns `501 PROVIDER_ROUTER_NOT_CONFIGURED` until rights metadata,
-  encoded renditions, and provider credentials exist.
+  registry.
+- **Provider router** (`src/integrations/provider-router.js`): returns
+  `501 PROVIDER_ROUTER_NOT_CONFIGURED` until rights metadata, encoded renditions, and
+  provider credentials exist.
 
-Storing an object is not streaming. KAGE still needs an encoding pipeline (FFmpeg)
-to produce HLS/DASH renditions, and rights clearance per title, territory, and use.
+Storing an object is not streaming. Playback also requires rights clearance per title,
+territory, and use. Territory is only enforced when the caller supplies one and the
+rights row lists territory codes; a rights row with an empty territory list imposes no
+territory condition.
 
 ## Rate limiting note
 
-The limiter is in-memory and therefore per isolate: it is free, needs no extra
-product, and cannot bill, but limits are approximate across Cloudflare's edge and
-reset when an isolate recycles. If strict global limiting is needed later, replace
-the `RateLimiter` implementation with Durable Objects or KV — a product decision with
-its own cost profile.
+Limiting is enforced by a single `RateLimiter` Durable Object, so the window is shared
+across isolates and locations instead of being duplicated per isolate. Verified
+behavior: a 70-request burst against one client returned exactly 60 successes and 10
+`429`s with `Retry-After`. This is abuse friction, not a security control, and it has
+known limits:
+
+- Counters live in the object's memory and are persisted once per key per window. If
+  the object is evicted mid-window, counts since the last persist are lost and the
+  limit can be briefly looser.
+- One object serializes every counted request, so it is a throughput ceiling as well as
+  a correctness guarantee.
+- Durable Object requests consume the same 100,000/day free allowance as Worker
+  requests. On the Free plan, exceeding allowances fails operations rather than
+  generating a bill.
+- If the object call fails, the limiter fails open and `/api/v1/status` and the logs
+  report a degraded limiter. Failing open is deliberate: a limiter outage must not take
+  the API down.
+
+Do not describe this as production-grade DDoS protection; Cloudflare's own edge
+protections sit in front of it.

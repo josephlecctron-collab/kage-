@@ -114,6 +114,23 @@ export function createSupabaseGateway(config) {
     },
 
     /**
+     * Anonymous client. No user token is attached, so requests run as `anon` and only
+     * public, policy-approved rows are visible. Safe for catalog reads.
+     */
+    createAnonClient() {
+      assertConfigured();
+      return {
+        mode: 'anon',
+        request: (path, { method = 'GET', query, body, headers = {} } = {}) =>
+          call(buildUrl(path, query), {
+            method,
+            body,
+            headers: { apikey: publishableKey, ...headers },
+          }),
+      };
+    },
+
+    /**
      * Client whose queries run under the caller's identity, so RLS applies.
      * @param {string} accessToken
      */

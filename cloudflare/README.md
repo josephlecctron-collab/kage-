@@ -10,6 +10,7 @@ products. Do not enable paid features from this directory's tooling.
 | --- | --- |
 | Worker | `kage-api` — `https://kage-api.josephlecctron.workers.dev` |
 | Worker (verification only) | `kage-hello` — `https://kage-hello.josephlecctron.workers.dev` |
+| Durable Object | `RateLimiter` (class in `kage-api`, migration tag `v1`, SQLite-backed) |
 | Account ID | `325599a39704c2cb443d53f8c80be137` |
 | Plan | Workers Free |
 | R2 | Not enabled |
@@ -30,7 +31,13 @@ is not part of the KAGE API.
   applies. Service-role keys are trusted-server only.
 - Video storage is not configured. R2 is storage, not a transcoder; HLS/DASH renditions
   require an encoding pipeline, and playback requires rights clearance per title,
-  territory, and use.
+  territory, and use. Mux is wired as an external video provider instead, with signed
+  playback and webhook verification, but no Mux credentials are set yet.
+- Rate limiting is enforced globally by a Durable Object on the Free plan. It is abuse
+  friction with documented limits, not DDoS protection.
+- No Supabase or Mux credentials exist in the Worker environment yet, so every
+  integration-dependent endpoint returns `503 INTEGRATION_NOT_CONFIGURED`. See
+  `kage-api/README.md` for the secret names and the pending database migration.
 
 ## Deployments
 

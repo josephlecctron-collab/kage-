@@ -1,9 +1,13 @@
 /**
  * kage-api — Cloudflare Worker entry point.
  *
- * Runs on the Workers Free plan: no bindings that bill, no paid products. The request
- * lifecycle is: validate configuration, resolve CORS, apply rate limits, route, then
- * log one structured line with no credential material.
+ * Runs on the Workers Free plan: no usage-billed products, no R2, no paid bindings.
+ * The request lifecycle is: validate configuration, resolve CORS, apply the rate limit,
+ * route, then log one structured line with no credential material.
+ *
+ * Rate limiting uses a Durable Object when the RATE_LIMITER binding is present so the
+ * window is shared across isolates. The in-memory limiter remains as a fallback for
+ * environments without bindings and is reported as such by /api/v1/status.
  */
 
 import { loadConfig } from './config.js';
@@ -11,8 +15,16 @@ import { ApiError, ErrorCodes, toErrorResponse } from './errors.js';
 import { json, BASE_HEADERS } from './http.js';
 import { createLogger } from './logging.js';
 import { resolveCors, preflightHeaders, isPreflight } from './cors.js';
-import { clientKey, createInMemoryRateLimiter, rateLimitHeaders } from './rate-limit.js';
+import {
+  clientKey,
+  createGlobalRateLimiter,
+  createInMemoryRateLimiter,
+  rateLimitHeaders,
+} from './rate-limit.js';
 import { isHealthPath, normalizePath, routeRequest } from './router.js';
+
+// Durable Object class export. Required for the RATE_LIMITER binding to resolve.
+export { RateLimiter } from './durable/rate-limiter.js';
 
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9._-]{8,64}$/;
 
@@ -24,15 +36,32 @@ function resolveRequestId(request) {
 }
 
 /**
- * One limiter per isolate. Rebuilt only if the configured window or limit changes.
+ * One limiter per isolate. Rebuilt only if the binding or configured window changes.
+ *
+ * @param {Record<string, unknown>} env
+ * @param {object} config
  */
 let limiterState = null;
-function getRateLimiter(config) {
-  const key = `${config.rateLimit.windowSeconds}:${config.rateLimit.maxRequests}`;
-  if (!limiterState || limiterState.key !== key) {
-    limiterState = { key, limiter: createInMemoryRateLimiter(config.rateLimit) };
+function getRateLimiter(env, config) {
+  // The Durable Object path builds a fresh wrapper per request. Its stub is request
+  // scoped I/O, so caching it across requests fails with "Cannot perform I/O on behalf
+  // of a different request". Only the in-memory map is safe to reuse per isolate.
+  if (env.RATE_LIMITER) {
+    return {
+      strategy: 'durable-object-global',
+      limiter: createGlobalRateLimiter(env.RATE_LIMITER, config.rateLimit),
+    };
   }
-  return limiterState.limiter;
+
+  const key = `in-memory-per-isolate:${config.rateLimit.windowSeconds}:${config.rateLimit.maxRequests}`;
+  if (!limiterState || limiterState.key !== key) {
+    limiterState = {
+      key,
+      strategy: 'in-memory-per-isolate',
+      limiter: createInMemoryRateLimiter(config.rateLimit),
+    };
+  }
+  return limiterState;
 }
 
 function mergeHeaders(response, extra) {
@@ -124,9 +153,14 @@ export default {
         );
       }
 
+      const { limiter, strategy } = getRateLimiter(env, config);
+
       // Health checks stay unmetered so monitoring never trips the limiter.
       if (!isHealthPath(path)) {
-        const result = getRateLimiter(config).check(clientKey(request, request.cf));
+        const result = await limiter.check(clientKey(request, request.cf));
+        if (result.degraded) {
+          logger.warn('ratelimit.degraded', { strategy, reason: result.error });
+        }
         limitHeaders = rateLimitHeaders(result, !result.allowed);
         if (!result.allowed) {
           throw new ApiError({
@@ -139,7 +173,12 @@ export default {
         }
       }
 
-      const response = await routeRequest(request, { config, logger, requestId });
+      const response = await routeRequest(request, {
+        config,
+        logger,
+        requestId,
+        rateLimiterStrategy: strategy,
+      });
       const withHeaders = mergeHeaders(response, { ...baseHeaders, ...limitHeaders });
 
       if (request.method === 'HEAD') {

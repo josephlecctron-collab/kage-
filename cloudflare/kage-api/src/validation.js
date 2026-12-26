@@ -208,3 +208,26 @@ export async function readJsonBody(request, schema, { maxBytes = MAX_JSON_BYTES,
 
   return parseObject(parsed, schema, { strict });
 }
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** @param {unknown} value */
+export function isUuid(value) {
+  return typeof value === 'string' && UUID_PATTERN.test(value);
+}
+
+/**
+ * Validates a path parameter that must be a UUID. Rejecting early also keeps
+ * unvalidated values out of PostgREST filter strings.
+ *
+ * @param {string} field
+ * @param {unknown} value
+ * @returns {string}
+ * @throws {ValidationError}
+ */
+export function assertUuid(field, value) {
+  if (!isUuid(value)) {
+    throw new ValidationError([{ field, issue: 'must be a UUID' }]);
+  }
+  return String(value);
+}

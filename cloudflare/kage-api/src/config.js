@@ -4,12 +4,16 @@
  * Read once per request from Worker bindings, validated, and frozen. Anything that
  * could leak a secret value is never echoed in errors or responses — validation
  * failures report the variable name and a reason only.
+ *
+ * Secrets are declared here only by presence. Values are fetched through
+ * `getSecret()` at the moment an integration needs them, so they never travel with
+ * the shared config object into handlers, logs, or cached state.
  */
 
 import { configurationInvalid } from './errors.js';
 
 export const SERVICE_NAME = 'kage-api';
-export const SERVICE_VERSION = '0.1.0';
+export const SERVICE_VERSION = '0.2.0';
 export const API_VERSIONS = Object.freeze(['v1']);
 
 const LOG_LEVELS = new Set(['debug', 'info', 'warn', 'error']);
@@ -96,6 +100,21 @@ function readHttpsUrl(env, name) {
   }
 }
 
+/** Reads a base64-encoded value (Mux issues signing keys base64-encoded) or a raw PEM. */
+function readKeyMaterial(env, name) {
+  const raw = readString(env, name);
+  if (raw === undefined) return undefined;
+  // Accept an escaped-newline PEM pasted into a secret field.
+  const normalized = raw.replace(/\\n/g, '\n');
+  const looksLikePem = normalized.includes('-----BEGIN');
+  const looksLikeBase64 = /^[A-Za-z0-9+/=\s]+$/.test(normalized.replace(/-----[^-]+-----/g, ''));
+  if (!looksLikePem && !looksLikeBase64) {
+    collect(name, 'must be a base64-encoded or PEM private key');
+    return undefined;
+  }
+  return normalized;
+}
+
 /**
  * @param {Record<string, unknown>} env Worker bindings.
  * @returns {Readonly<object>} frozen configuration
@@ -127,6 +146,21 @@ export function loadConfig(env = {}) {
     collect('SUPABASE_SERVICE_ROLE_KEY', 'requires SUPABASE_PUBLISHABLE_KEY to be set');
   }
 
+  // Mux credentials. Absent values are not an error: the API reports the provider as
+  // unconfigured and refuses to invent upload or playback behaviour.
+  const muxTokenId = readString(env, 'MUX_TOKEN_ID');
+  const muxTokenSecret = readString(env, 'MUX_TOKEN_SECRET');
+  const muxSigningKeyId = readString(env, 'MUX_SIGNING_KEY_ID');
+  const muxSigningPrivateKey = readKeyMaterial(env, 'MUX_SIGNING_PRIVATE_KEY');
+  const muxWebhookSecret = readString(env, 'MUX_WEBHOOK_SECRET');
+
+  if ((muxTokenId && !muxTokenSecret) || (!muxTokenId && muxTokenSecret)) {
+    collect('MUX_TOKEN_ID', 'and MUX_TOKEN_SECRET must be set together');
+  }
+  if ((muxSigningKeyId && !muxSigningPrivateKey) || (!muxSigningKeyId && muxSigningPrivateKey)) {
+    collect('MUX_SIGNING_KEY_ID', 'and MUX_SIGNING_PRIVATE_KEY must be set together');
+  }
+
   if (issues.length > 0) {
     throw configurationInvalid(issues.map(({ field, issue }) => ({ field, issue })));
   }
@@ -145,6 +179,17 @@ export function loadConfig(env = {}) {
       hasServiceRoleKey: Boolean(supabaseServiceRoleKey),
       get configured() {
         return Boolean(supabaseUrl && supabasePublishableKey);
+      },
+    }),
+    mux: Object.freeze({
+      hasApiToken: Boolean(muxTokenId && muxTokenSecret),
+      hasSigningKey: Boolean(muxSigningKeyId && muxSigningPrivateKey),
+      hasWebhookSecret: Boolean(muxWebhookSecret),
+      get configured() {
+        return Boolean(muxTokenId && muxTokenSecret);
+      },
+      get playbackConfigured() {
+        return Boolean(muxSigningKeyId && muxSigningPrivateKey);
       },
     }),
     // Secrets are read lazily by the integration that needs them, never stored on

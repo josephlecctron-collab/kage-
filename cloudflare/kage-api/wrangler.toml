@@ -5,3 +5,15 @@ workers_dev = true
 
 # Workers Free plan only. No paid products, no usage-billed bindings.
 # Secrets are set with `npx wrangler secret put`, never committed here.
+#
+# Durable Objects with SQLite storage are available on the Workers Free plan and are
+# Cloudflare's documented approach to a strict cross-location rate limit. Free-plan
+# usage is not billed; exceeding the free allowance fails operations instead.
+
+[[durable_objects.bindings]]
+name = "RATE_LIMITER"
+class_name = "RateLimiter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RateLimiter"]
