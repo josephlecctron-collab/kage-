@@ -35,9 +35,11 @@ is not part of the KAGE API.
   playback and webhook verification, but no Mux credentials are set yet.
 - Rate limiting is enforced globally by a Durable Object on the Free plan. It is abuse
   friction with documented limits, not DDoS protection.
-- No Supabase or Mux credentials exist in the Worker environment yet, so every
-  integration-dependent endpoint returns `503 INTEGRATION_NOT_CONFIGURED`. See
-  `kage-api/README.md` for the secret names and the pending database migration.
+- Supabase is connected: `SUPABASE_URL` and the publishable key are set as Worker
+  secrets, and Auth verification runs live against project `aybjcybeohgpqqoktlax`. The
+  service-role key is not set, so administrator checks fail closed with
+  `503 INTEGRATION_NOT_CONFIGURED`. Mux has no credentials yet. See
+  `kage-api/README.md` for secret names and the pending database migration.
 
 ## Deployments
 

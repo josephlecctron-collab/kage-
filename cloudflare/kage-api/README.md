@@ -30,10 +30,16 @@ future provider router.
 
 ## Configuration state
 
-Nothing is configured in production yet. Every integration-dependent path returns
-`503 INTEGRATION_NOT_CONFIGURED` with a machine-readable code instead of pretending
-to work. The Worker is deployed and serving, but no Supabase or Mux credentials exist
-in its environment.
+Supabase is partly configured in production. `SUPABASE_URL` and
+`SUPABASE_PUBLISHABLE_KEY` are set as Worker secrets, so the Worker reaches project
+`aybjcybeohgpqqoktlax` and Supabase Auth verification runs live. Verified behavior:
+a missing token returns `401`, an invalid token returns `401` after Supabase rejects
+it, and `/api/v1/catalog/titles` returns `200` from a real RLS-scoped query.
+
+`SUPABASE_SERVICE_ROLE_KEY` is deliberately not set. It can only be supplied by the
+project owner, and until it exists every administrator check fails closed with
+`503 INTEGRATION_NOT_CONFIGURED` rather than granting access. Mux has no credentials
+at all, so upload, playback, and webhook paths return `503` as well.
 
 ## Deployment
 
@@ -86,11 +92,11 @@ Secrets (never in the repo, never in `[vars]`). Set with
 | `MUX_SIGNING_PRIVATE_KEY` | Mux signing private key (PEM). Never leaves the server. |
 | `MUX_WEBHOOK_SECRET` | Mux webhook signing secret, for signature verification. |
 
-Until `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` are
-set, Supabase-backed code paths return `503 INTEGRATION_NOT_CONFIGURED`. Administrator
-checks fail closed with the same code, because administrator grants live in tables
-revoked from `anon` and `authenticated` and are therefore only readable with the
-service-role key.
+`SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` are set in production. The publishable
+key is public by design and is safe in a client; the service-role key is not, and is
+the one secret still required for administrator authorization. Administrator grants
+live in tables revoked from `anon` and `authenticated`, verified live as `401 42501`
+permission denied, so they are readable only with the service-role key.
 
 Mux is treated as configured only when both a token pair and a signing key pair are
 present. Webhook verification is reported separately, since it needs only the webhook
